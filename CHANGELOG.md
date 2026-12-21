@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - PHPStan: upgraded to 2.0.
 - CI: support PHP 8.4.
 
+### Changed
+
+- Breaking: `Bulk_Task::run()` now throws an `Exception` ("Invalid method
+  callback.") for an unsupported object type instead of returning silently.
+
 ## 1.1.0 - 2025-07-17
 
 - Migrate cursors to a interface: `Alley\WP_Bulk_Task\Cursor\Cursor`.
