@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Allow an implementer-provided callback to be executed after each batch.
+- Add `Alley\WP_Bulk_Task\Gracefully_Halt_Bulk_Task_Exception`. A callable can
+  throw it to halt a bulk task for any object type (posts, terms, users, and
+  CSV rows). The cursor is saved at the item that was being processed, the
+  task is torn down as usual (including `after_run()`), and a later run resumes
+  right after that item. Opt-in: tasks that don't throw it, including callables
+  that return `false`, behave exactly as before.
+- Add `Bulk_Task::was_halted()` to check whether the last run was halted.
+- Fix term tasks skipping terms when the `term_id` and `term_taxonomy_id` orders
+  differ: they are now ordered by `term_taxonomy_id`, the same ID the cursor
+  stores. Visit order is otherwise unchanged for normally created terms.
 
 ### Updated
 
