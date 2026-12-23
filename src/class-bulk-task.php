@@ -355,18 +355,6 @@ class Bulk_Task {
 			throw new Exception( 'The CSV file does not exist or is not readable.' );
 		}
 
-		/**
-		 * If the CSV document was created or is read on a Legacy Macintosh computer,
-		 * help PHP detect line ending.
-		 *
-		 * @see https://php.watch/versions/8.1/auto_detect_line_endings-ini-deprecated
-		 */
-		if ( version_compare( PHP_VERSION, '8.1.0', '<' ) ) {
-			if ( ! ini_get( 'auto_detect_line_endings' ) ) {
-				ini_set( 'auto_detect_line_endings', '1' );
-			}
-		}
-
 		// It assumes that the file is encoded in UTF-8.
 		try {
 			$csv = new SplFileObject( $args['csv'], 'r' );

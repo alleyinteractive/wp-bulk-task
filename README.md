@@ -19,7 +19,7 @@ semantic versioning conventions.
 
 ### Install
 
-Requires Composer and PHP >= `8.1`.
+Requires Composer and PHP >= `8.3`.
 
 ### Use
 

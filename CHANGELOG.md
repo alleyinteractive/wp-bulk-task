@@ -13,10 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Updated
 
 - PHPStan: upgraded to 2.0.
-- CI: support PHP 8.4.
+- CI: test PHP 8.3, 8.4 and 8.5.
 
 ### Changed
 
+- Breaking: the minimum PHP version is now 8.3.
 - Breaking: `Bulk_Task::run()` now throws an `Exception` ("Invalid method
   callback.") for an unsupported object type instead of returning silently.
 
