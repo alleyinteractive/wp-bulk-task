@@ -297,12 +297,12 @@ class Bulk_Task {
 	 *
 	 * @throws \Exception If method is not found.
 	 *
-	 * @param array<mixed> $args Array of args to pass to query.
-	 * @param callable     $callable Callback function to invoke for each object.
-	 *                               The callable will be passed an object of the
-	 *                               specified type.
-	 * @param string       $object_type Type of object to query.
-	 * @param ?callable    $after_batch_callback Optional. Callback to run after each batch is processed.
+	 * @param array<string, mixed> $args Array of args to pass to query.
+	 * @param callable             $callable Callback function to invoke for each object.
+	 *                                       The callable will be passed an object of the
+	 *                                       specified type.
+	 * @param string               $object_type Type of object to query.
+	 * @param ?callable            $after_batch_callback Optional. Callback to run after each batch is processed.
 	 */
 	public function run(
 		array $args,
@@ -327,13 +327,13 @@ class Bulk_Task {
 	 *
 	 * @throws Exception If the CSV file does not exist or is not readable.
 	 *
-	 * @param array<mixed> $args {
+	 * @param array<string, mixed> $args {
 	 *     Args for the CSV query.
 	 *     @type string $csv    Path to the CSV file.
 	 *     @type int    $number Number of rows to clear cursor in each batch.
 	 * }
-	 * @param callable     $callable Callback function to invoke for each row.
-	 *                           The callable will be passed a row array.
+	 * @param callable             $callable Callback function to invoke for each row.
+	 *                                   The callable will be passed a row array.
 	 */
 	public function run_csv_query( array $args, callable $callable ): void {
 
@@ -434,7 +434,7 @@ class Bulk_Task {
 	 *
 	 * @global wpdb $wpdb WordPress database abstraction object.
 	 *
-	 * @param array<mixed> $args {
+	 * @param array<string, mixed> $args {
 	 *     WP_Term_Query args. Some have overridden defaults, and some are fixed.
 	 *     Anything not mentioned below will operate as normal.
 	 *
@@ -443,8 +443,8 @@ class Bulk_Task {
 	 *     @type bool   $update_term_meta_cache Always false.
 	 *     @type int    $number                 Defaults to 0 (all).
 	 * }
-	 * @param callable     $callable Callback function to invoke for each post.
-	 *                           The callable will be passed a post object.
+	 * @param callable             $callable Callback function to invoke for each post.
+	 *                                   The callable will be passed a post object.
 	 */
 	public function run_wp_term_query( array $args, callable $callable ): void {
 		/** @var wpdb $wpdb */
@@ -510,7 +510,7 @@ class Bulk_Task {
 	 *
 	 * @global wpdb $wpdb WordPress database abstraction object.
 	 *
-	 * @param array<mixed> $args {
+	 * @param array<string, mixed> $args {
 	 *     WP_Query args. Some have overridden defaults, and some are fixed.
 	 *     Anything not mentioned below will operate as normal.
 	 *
@@ -524,8 +524,8 @@ class Bulk_Task {
 	 *     @type int    $posts_per_page      Defaults to 100.
 	 *     @type bool   $suppress_filters    Always false.
 	 * }
-	 * @param callable     $callable Callback function to invoke for each post.
-	 *                           The callable will be passed a post object.
+	 * @param callable             $callable Callback function to invoke for each post.
+	 *                                   The callable will be passed a post object.
 	 */
 	public function run_wp_post_query( array $args, callable $callable ): void {
 		/** @var wpdb $wpdb */
@@ -576,7 +576,7 @@ class Bulk_Task {
 			$this->query->query( $args );
 
 			// Fork for results vs. not.
-			if ( $this->query->have_posts() ) {
+			if ( $this->query->have_posts() && ! empty( $this->query->posts ) ) {
 				// Invoke the callable over every post.
 				array_walk( $this->query->posts, $callable, $this->query );
 
@@ -608,7 +608,7 @@ class Bulk_Task {
 	 *
 	 * @global wpdb $wpdb WordPress database abstraction object.
 	 *
-	 * @param array<mixed> $args {
+	 * @param array<string, mixed> $args {
 	 *     WP_User_Query args. Some have overridden defaults, and some are fixed.
 	 *     Anything not mentioned below will operate as normal.
 	 *
@@ -620,8 +620,8 @@ class Bulk_Task {
 	 *     @type int    $has_published_posts Always false.
 	 *     @type int    $number              Defaults to 100.
 	 * }
-	 * @param callable     $callable Callback function to invoke for each post.
-	 *                           The callable will be passed a post object.
+	 * @param callable             $callable Callback function to invoke for each post.
+	 *                                   The callable will be passed a post object.
 	 */
 	public function run_wp_user_query( array $args, callable $callable ): void {
 		/** @var wpdb $wpdb */
