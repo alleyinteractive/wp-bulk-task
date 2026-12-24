@@ -15,6 +15,9 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      # Optional. Without it, the Slack steps are skipped.
+      SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -34,6 +37,7 @@ jobs:
           fi
 
       - name: Draft the release
+        id: release
         if: steps.changelog.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,4 +48,28 @@ jobs:
             exit 0
           fi
 
-          gh release create "$TAG" --draft --title "$TAG" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/release-notes.md" --fail-on-no-commits
+          url=$(gh release create "$TAG" --draft --title "$TAG" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/release-notes.md" --fail-on-no-commits)
+          echo "url=${url/\/tag\//\/edit\/}" >> "$GITHUB_OUTPUT"
+
+      - name: Tell Slack about the draft
+        if: env.SLACK_WEBHOOK_URL != '' && steps.release.outputs.url != ''
+        uses: slackapi/slack-github-action@v4.0.0
+        with:
+          webhook: ${{ env.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          errors: true
+          payload: |
+            {
+              "text": "*${{ steps.changelog.outputs.tag }}* of ${{ github.event.repository.name }} has been drafted: <${{ steps.release.outputs.url }}|Review and publish it on GitHub>"
+            }
+
+      - name: Tell Slack about a failure
+        if: failure() && env.SLACK_WEBHOOK_URL != ''
+        uses: slackapi/slack-github-action@v4.0.0
+        with:
+          webhook: ${{ env.SLACK_WEBHOOK_URL }}
+          webhook-type: incoming-webhook
+          payload: |
+            {
+              "text": ":rotating_light: The release workflow failed for ${{ github.event.repository.name }}: <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|see the run>"
+            }
