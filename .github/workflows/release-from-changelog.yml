@@ -33,15 +33,15 @@ jobs:
             echo "Nothing to release: the latest heading is \"$heading\"."
           fi
 
-      - name: Publish the release
+      - name: Draft the release
         if: steps.changelog.outputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.changelog.outputs.tag }}
         run: |
           if gh release view "$TAG" > /dev/null 2>&1; then
-            echo "$TAG is already released."
+            echo "$TAG already has a release."
             exit 0
           fi
 
-          gh release create "$TAG" --title "$TAG" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/release-notes.md"
+          gh release create "$TAG" --draft --title "$TAG" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/release-notes.md" --fail-on-no-commits
