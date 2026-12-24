@@ -74,6 +74,14 @@ class Bulk_Task {
 	protected $after_batch_callback = null;
 
 	/**
+	 * Whether the most recent run was halted by the callable throwing a
+	 * Gracefully_Halt_Bulk_Task_Exception.
+	 *
+	 * @var bool
+	 */
+	private bool $halted = false;
+
+	/**
 	 * Constructor. Accepts a unique key, which is used to keep track of the
 	 * cursor within the database.
 	 *
@@ -158,6 +166,56 @@ class Bulk_Task {
 				]
 			);
 		}
+	}
+
+	/**
+	 * Whether the most recent run was halted early because the callable threw a
+	 * Gracefully_Halt_Bulk_Task_Exception. Reset at the start of every run.
+	 *
+	 * A halt on the very last item still reports true, since the run ended
+	 * because of the exception rather than by exhausting the objects.
+	 */
+	public function was_halted(): bool {
+		return $this->halted;
+	}
+
+	/**
+	 * Invoke the callable over every item in a batch of results, as array_walk()
+	 * always did, and stop early if the callable throws a
+	 * Gracefully_Halt_Bulk_Task_Exception.
+	 *
+	 * When halted, the item the callable was handling counts as processed and is
+	 * returned so the caller can persist the cursor there. Any other exception
+	 * propagates untouched.
+	 *
+	 * @template TItem
+	 *
+	 * @param array<TItem> $items    The batch of results (passed by reference, like array_walk()).
+	 * @param callable     $callable Callback function to invoke for each item.
+	 * @return TItem|null The item being processed when halted, otherwise null.
+	 */
+	private function walk_batch( array &$items, callable $callable ): mixed {
+		$current = null;
+
+		try {
+			array_walk(
+				$items,
+				// Same arguments as before: the item, its key, and the query.
+				function ( mixed &$item, mixed $key, mixed $query ) use ( $callable, &$current ): void {
+					$current = $item;
+
+					// call_user_func_array() keeps the callable's loose argument typing.
+					call_user_func_array( $callable, [ &$item, $key, $query ] );
+				},
+				$this->query
+			);
+		} catch ( Gracefully_Halt_Bulk_Task_Exception ) {
+			$this->halted = true;
+
+			return $current;
+		}
+
+		return null;
 	}
 
 	/**
@@ -310,6 +368,8 @@ class Bulk_Task {
 		string $object_type = 'wp_post',
 		?callable $after_batch_callback = null,
 	): void {
+		$this->halted = false;
+
 		$method_callback = [ $this, "run_{$object_type}_query" ];
 
 		if ( ! is_callable( $method_callback ) ) {
@@ -336,6 +396,7 @@ class Bulk_Task {
 	 *                                   The callable will be passed a row array.
 	 */
 	public function run_csv_query( array $args, callable $callable ): void {
+		$this->halted = false;
 
 		// Apply default arguments.
 		$args = wp_parse_args(
@@ -396,7 +457,17 @@ class Bulk_Task {
 				$batch_size++;
 			}
 
-			$callable( $row, $line_number );
+			try {
+				$callable( $row, $line_number );
+			} catch ( Gracefully_Halt_Bulk_Task_Exception ) {
+				$this->halted = true;
+
+				// The line the callable halted on is processed; resume on the next one.
+				$this->min_id = $line_number + 1;
+
+				$this->after_batch();
+				break;
+			}
 
 			// Batch size reached, so update the cursor.
 			if ( 100 === $batch_size ) {
@@ -427,7 +498,7 @@ class Bulk_Task {
 	 *     Anything not mentioned below will operate as normal.
 	 *
 	 *     @type string $order                  Always 'ASC'.
-	 *     @type string $orderby                Always 'term_id'.
+	 *     @type string $orderby                Always 'term_taxonomy_id', the same ID the cursor stores.
 	 *     @type bool   $update_term_meta_cache Always false.
 	 *     @type int    $number                 Defaults to 0 (all).
 	 * }
@@ -435,6 +506,8 @@ class Bulk_Task {
 	 *                                   The callable will be passed a post object.
 	 */
 	public function run_wp_term_query( array $args, callable $callable ): void {
+		$this->halted = false;
+
 		/** @var wpdb $wpdb */
 		global $wpdb;
 
@@ -443,7 +516,7 @@ class Bulk_Task {
 
 		// Force some arguments and don't let them get overridden.
 		$args['order']                  = 'ASC';
-		$args['orderby']                = 'term_id';
+		$args['orderby']                = 'term_taxonomy_id';
 		$args['update_term_meta_cache'] = false;
 
 		// Set the min ID from the cursor.
@@ -472,10 +545,16 @@ class Bulk_Task {
 			// Fork for results vs. not.
 			if ( ! empty( $this->query->terms ) ) {
 				// Invoke the callable over every term.
-				array_walk( $this->query->terms, $callable, $this->query );
+				$halted_term = $this->walk_batch( $this->query->terms, $callable );
 
-				$last_term    = end( $this->query->terms );
-				$this->min_id = $last_term instanceof WP_Term ? $last_term->term_taxonomy_id : 0;
+				if ( $this->halted ) {
+					// Resume right after the term the callable halted on.
+					$this->min_id = $halted_term instanceof WP_Term ? $halted_term->term_taxonomy_id : $this->min_id;
+				} else {
+					// Update our min ID for the next query.
+					$last_term    = end( $this->query->terms );
+					$this->min_id = $last_term instanceof WP_Term ? $last_term->term_taxonomy_id : 0;
+				}
 			} else {
 				// No results found in the block of terms, so skip to the end.
 				$this->min_id = $this->max_id;
@@ -483,6 +562,11 @@ class Bulk_Task {
 
 			// Actions to run after each batch of results.
 			$this->after_batch();
+
+			// The callable halted the run; the cursor is saved, so stop here.
+			if ( $this->halted ) {
+				break;
+			}
 		}
 
 		// Re-enable automatic behavior turned off earlier.
@@ -516,6 +600,8 @@ class Bulk_Task {
 	 *                                   The callable will be passed a post object.
 	 */
 	public function run_wp_post_query( array $args, callable $callable ): void {
+		$this->halted = false;
+
 		/** @var wpdb $wpdb */
 		global $wpdb;
 
@@ -566,11 +652,16 @@ class Bulk_Task {
 			// Fork for results vs. not.
 			if ( $this->query->have_posts() && ! empty( $this->query->posts ) ) {
 				// Invoke the callable over every post.
-				array_walk( $this->query->posts, $callable, $this->query );
+				$halted_post = $this->walk_batch( $this->query->posts, $callable );
 
-				// Update our min ID for the next query.
-				$last_post    = end( $this->query->posts );
-				$this->min_id = $last_post instanceof WP_Post ? $last_post->ID : 0;
+				if ( $this->halted ) {
+					// Resume right after the post the callable halted on.
+					$this->min_id = $halted_post instanceof WP_Post ? $halted_post->ID : $this->min_id;
+				} else {
+					// Update our min ID for the next query.
+					$last_post    = end( $this->query->posts );
+					$this->min_id = $last_post instanceof WP_Post ? $last_post->ID : 0;
+				}
 			} else {
 				// No results found in the block of posts, so skip to the end.
 				$this->min_id = $this->max_id;
@@ -578,6 +669,11 @@ class Bulk_Task {
 
 			// Actions to run after each batch of results.
 			$this->after_batch();
+
+			// The callable halted the run; the cursor is saved, so stop here.
+			if ( $this->halted ) {
+				break;
+			}
 		}
 
 		// Re-enable automatic behavior turned off earlier.
@@ -612,6 +708,8 @@ class Bulk_Task {
 	 *                                   The callable will be passed a post object.
 	 */
 	public function run_wp_user_query( array $args, callable $callable ): void {
+		$this->halted = false;
+
 		/** @var wpdb $wpdb */
 		global $wpdb;
 
@@ -668,11 +766,16 @@ class Bulk_Task {
 			// Fork for results vs. not.
 			if ( ! empty( $results ) ) {
 				// Invoke the callable over every term.
-				array_walk( $results, $callable, $this->query );
+				$halted_user = $this->walk_batch( $results, $callable );
 
-				// Update our min ID for the next query.
-				$last_user    = end( $results );
-				$this->min_id = $last_user instanceof WP_User ? $last_user->ID : 0;
+				if ( $this->halted ) {
+					// Resume right after the user the callable halted on.
+					$this->min_id = $halted_user instanceof WP_User ? $halted_user->ID : $this->min_id;
+				} else {
+					// Update our min ID for the next query.
+					$last_user    = end( $results );
+					$this->min_id = $last_user instanceof WP_User ? $last_user->ID : 0;
+				}
 			} else {
 				// No results found in the block of users, so skip to the end.
 				$this->min_id = $this->max_id;
@@ -680,6 +783,11 @@ class Bulk_Task {
 
 			// Actions to run after each batch of results.
 			$this->after_batch();
+
+			// The callable halted the run; the cursor is saved, so stop here.
+			if ( $this->halted ) {
+				break;
+			}
 		}
 
 		// Re-enable automatic behavior turned off earlier.

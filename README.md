@@ -107,6 +107,57 @@ class My_Custom_CLI_Command extends WP_CLI_Command {
 }
 ```
 
+#### Halting a bulk task and resuming later
+
+To stop a bulk task early, for example after a fixed number of changes, throw
+`Alley\WP_Bulk_Task\Gracefully_Halt_Bulk_Task_Exception` from the callable. The
+cursor is saved at the item the callable was handling, the task is torn down as
+usual (including `after_run()`), and the next run with the same key resumes
+right after that item. This works for posts, terms, users, and CSV files.
+
+```php
+use Alley\WP_Bulk_Task\Bulk_Task;
+use Alley\WP_Bulk_Task\Gracefully_Halt_Bulk_Task_Exception;
+
+$bulk_task = new Bulk_Task( 'delete-old-drafts' );
+$deleted   = 0;
+
+$bulk_task->run(
+	[ 'post_status' => 'draft' ],
+	function ( $post ) use ( &$deleted ) {
+		wp_delete_post( $post->ID, true );
+
+		// Stop after 50 deletions; the next run picks up where this one stopped.
+		if ( ++$deleted >= 50 ) {
+			throw new Gracefully_Halt_Bulk_Task_Exception();
+		}
+	}
+);
+
+if ( $bulk_task->was_halted() ) {
+	// More items may remain. Run again later to continue.
+}
+```
+
+Things to know:
+
+- The item that was being processed when the exception was thrown counts as
+  processed and is not visited again: the callable finished its work for that
+  item and then bailed, so there is nothing left to redo. Throw after finishing
+  the item.
+- `was_halted()` reports whether the most recent run ended because of the
+  exception, even when it was thrown on the very last item.
+- Halting is explicit. Returning `false` (or any other value) from the callable
+  does not halt the task.
+- For CSV files, the cursor is the next line to process, so after halting on
+  line `1` the cursor is `2`.
+- Any other exception thrown by the callable still propagates as before. Don't
+  wrap the `throw` in a broad `catch ( Exception )`, which would swallow the halt.
+- A halted run still calls `after_run()`, so a progress bar reports the run as
+  finished even though items remain.
+- Term tasks are ordered by `term_taxonomy_id`, the same ID the cursor stores, so
+  halting and resuming visits every term exactly once.
+
 For more information on usage,
 [visit the wiki](https://github.com/alleyinteractive/wp-bulk-task/wiki).
 

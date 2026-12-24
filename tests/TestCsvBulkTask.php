@@ -10,6 +10,8 @@ declare(strict_types=1);
 namespace Alley\WP_Bulk_Task\Tests;
 
 use Alley\WP_Bulk_Task\Bulk_Task;
+use Alley\WP_Bulk_Task\Gracefully_Halt_Bulk_Task_Exception;
+use Mantle\Testing\Concerns\Refresh_Database;
 use Mantle\Testkit\Test_Case;
 
 /**
@@ -115,5 +117,75 @@ class TestCsvBulkTask extends Test_Case {
 		$this->assertCount( 5, $posts );
 		$this->assertEquals( 'after-callback-post', $posts[0]->post_title );
 		$this->assertEquals( 'Hello', $posts[1]->post_title );
+	}
+
+	/**
+	 * Tests that throwing the halt exception stops the run, persists the cursor
+	 * after the last processed row, tears the task down, and can be resumed.
+	 */
+	public function test_halt_persists_cursor_and_resumes(): void {
+		$progress  = new SpyProgress();
+		$bulk_task = new Bulk_Task( 'test_halt_csv_run', $progress );
+		$lines     = [];
+
+		$bulk_task->run(
+			[ 'csv' => $this->csv ],
+			function ( $row, $line ) use ( &$lines ): void {
+				$lines[] = $line;
+
+				// The row that throws counts as processed.
+				if ( 1 === $line ) {
+					throw new Gracefully_Halt_Bulk_Task_Exception();
+				}
+			},
+			'csv'
+		);
+
+		$this->assertTrue( $bulk_task->was_halted() );
+		$this->assertSame( [ 0, 1 ], $lines );
+
+		// For CSV files the cursor is the next line to process.
+		$this->assertSame( 2, $bulk_task->cursor->get() );
+
+		// `after_run()` fired.
+		$this->assertSame( 1, $progress->finished );
+
+		// A later run resumes right after the last processed row.
+		$resumed = new Bulk_Task( 'test_halt_csv_run' );
+		$lines2  = [];
+
+		$resumed->run(
+			[ 'csv' => $this->csv ],
+			function ( $row, $line ) use ( &$lines2 ): void {
+				$lines2[] = $line;
+			},
+			'csv'
+		);
+
+		$this->assertFalse( $resumed->was_halted() );
+		$this->assertSame( [ 2, 3, 4 ], $lines2 );
+	}
+
+	/**
+	 * Tests that returning false from the callable does not halt the run.
+	 */
+	public function test_returning_false_does_not_halt(): void {
+		$progress  = new SpyProgress();
+		$bulk_task = new Bulk_Task( 'test_csv_return_false', $progress );
+		$lines     = [];
+
+		$bulk_task->run(
+			[ 'csv' => $this->csv ],
+			function ( $row, $line ) use ( &$lines ): bool {
+				$lines[] = $line;
+
+				return false;
+			},
+			'csv'
+		);
+
+		$this->assertFalse( $bulk_task->was_halted() );
+		$this->assertSame( [ 0, 1, 2, 3, 4 ], $lines );
+		$this->assertSame( 1, $progress->finished );
 	}
 }
