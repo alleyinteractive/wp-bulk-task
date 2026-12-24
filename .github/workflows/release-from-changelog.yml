@@ -49,10 +49,11 @@ jobs:
           fi
 
           url=$(gh release create "$TAG" --draft --title "$TAG" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/release-notes.md" --fail-on-no-commits)
-          echo "url=${url/\/tag\//\/edit\/}" >> "$GITHUB_OUTPUT"
+          echo "url=${url/\/tag\///edit/}" >> "$GITHUB_OUTPUT"
 
       - name: Tell Slack about the draft
         if: env.SLACK_WEBHOOK_URL != '' && steps.release.outputs.url != ''
+        continue-on-error: true
         uses: slackapi/slack-github-action@v4.0.0
         with:
           webhook: ${{ env.SLACK_WEBHOOK_URL }}
@@ -65,6 +66,7 @@ jobs:
 
       - name: Tell Slack about a failure
         if: failure() && env.SLACK_WEBHOOK_URL != ''
+        continue-on-error: true
         uses: slackapi/slack-github-action@v4.0.0
         with:
           webhook: ${{ env.SLACK_WEBHOOK_URL }}
