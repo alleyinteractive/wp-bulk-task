@@ -1,0 +1,47 @@
+name: Release from Changelog
+
+on:
+  push:
+    branches:
+      - main
+      - '*.x'
+    paths:
+      - CHANGELOG.md
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # Only the first heading counts, so "Unreleased" at the top means no release.
+      - name: Read the latest version from the changelog
+        id: changelog
+        run: |
+          heading=$(grep -m1 '^## ' CHANGELOG.md || true)
+          pattern='^## v?([0-9]+[.][0-9]+[.][0-9]+)( - [0-9]{4}-[0-9]{2}-[0-9]{2})?$'
+
+          if [[ "$heading" =~ $pattern ]]; then
+            echo "tag=v${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+            awk '/^## / { n++; next } n == 1' CHANGELOG.md > "$RUNNER_TEMP/release-notes.md"
+          else
+            echo "Nothing to release: the latest heading is \"$heading\"."
+          fi
+
+      - name: Publish the release
+        if: steps.changelog.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.changelog.outputs.tag }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "$TAG is already released."
+            exit 0
+          fi
+
+          gh release create "$TAG" --title "$TAG" --target "$GITHUB_SHA" --notes-file "$RUNNER_TEMP/release-notes.md"
